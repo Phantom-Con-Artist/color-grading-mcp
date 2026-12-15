@@ -16,8 +16,8 @@ except ImportError:  # MCP SDK 1.x
     from mcp.server.fastmcp.exceptions import ToolError
 
 from . import images, preview, recipes
-from .color import DISPLAY_TRANSFORM, PROFILES, WORKING_SPACE, icc_transform
-from .controls import GradeParams, GradePatch, OutputProfile, PreviewSize, Region
+from .color import DISPLAY_TRANSFORM, GRADE_ORDER, PROFILES, WORKING_SPACE, icc_transform
+from .controls import GradeParams, GradePatch, OutputProfile, PreviewSize, Region, StagedParams, patch_grade
 
 mcp = FastMCP("AIM")
 
@@ -39,6 +39,8 @@ def inspect_image(path: str) -> dict:
     return images.inspect(path) | {
         "capabilities": {
             "params": GradeParams.model_json_schema(),
+            "staged_params": StagedParams.model_json_schema(),
+            "order": GRADE_ORDER,
             "output_profiles": list(PROFILES),
             "working_space": WORKING_SPACE,
             "display_transform": DISPLAY_TRANSFORM,
@@ -49,10 +51,10 @@ def inspect_image(path: str) -> dict:
 @mcp.tool()
 @report_input_errors
 def create_grade(
-    path: str, params: GradeParams | None = None, output_profile: OutputProfile = "sRGB"
+    path: str, params: GradePatch | None = None, output_profile: OutputProfile = "sRGB"
 ) -> dict:
-    """Save a new grade revision with the supplied controls and defaults."""
-    return recipes.create(path, params if params is not None else GradeParams(), output_profile)
+    """Save a new revision with flat params or correct/grade stage params and defaults."""
+    return recipes.create(path, patch_grade(GradeParams(), params or {}), output_profile)
 
 
 @mcp.tool()
@@ -60,7 +62,7 @@ def create_grade(
 def update_grade(
     revision_id: str, params: GradePatch | None = None, output_profile: OutputProfile | None = None
 ) -> dict:
-    """Apply a partial control patch to a revision and save a new revision. See inspect_image for controls."""
+    """Save a child revision using either flat params or correct/grade stage patches. See inspect_image for controls."""
     return recipes.update(revision_id, params or {}, output_profile)
 
 

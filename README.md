@@ -20,7 +20,7 @@ A grading brief often takes several passes. Color Grading MCP is a local Model C
 ## Features
 
 - **Inspect the source.** Read dimensions, camera metadata, and detected profiles, with any input color-space assumption called out.
-- **Grade in linear Rec.709.** Adjust exposure in stops, relative temperature and tint, saturation, and a piecewise-linear luminance curve.
+- **Correct and grade in linear Rec.709.** Set exposure, relative temperature and tint, and output black and white points. Shape the result with pivoted contrast, a luminance curve, three-way and global color wheels, eight OKLCh hue bands, and saturation.
 - **Review with measurements.** Get sRGB JPEG previews with full-resolution luma and RGB statistics, RGB parade, a Lab vectorscope, and gamut percentages. Measure a region's Lab, chroma, hue, neutral drift, and deviation from a conventional skin-tone line.
 - **Keep an edit history.** Save each change as its own JSON revision and use any earlier revision as the parent of a new grade.
 - **Export with provenance.** Write an 8-bit JPEG or 16-bit TIFF with an embedded sRGB or Adobe RGB (1998) ICC profile and a JSON sidecar containing the recipe, render engine versions, and profile digest.
@@ -29,7 +29,7 @@ A grading brief often takes several passes. Color Grading MCP is a local Model C
 
 - Recipes record the source SHA-256, which the server verifies during rendering, and the engine versions present when the recipe was created. Preview reports and export sidecars record render-time engine versions.
 - Measurements label their color space and rendering stage. Regional CIEDE2000 compares corresponding full-resolution pixels in display-clamped Lab D65.
-- Synthetic TIFF tests check Lab patch values, neutral drift, skin-line angle, CIEDE2000, scope counts, clipping, and working and output gamut percentages.
+- Synthetic patches and TIFF tests check grading controls, older recipe rendering, Lab patch values, neutral drift, skin-line angle, CIEDE2000, scope counts, clipping, and working and output gamut percentages.
 
 ## How it works
 
@@ -49,7 +49,7 @@ The server returns scopes with each preview. To use `compare_grades`, supply two
 
 | Tool | What it does | Key parameters |
 | --- | --- | --- |
-| `inspect_image` | Reports source metadata, backend, color interpretation, and the grade control schema. | `path` |
+| `inspect_image` | Reports source metadata, backend, color interpretation, flat and staged control schemas, and the processing `order`. | `path` |
 | `create_grade` | Saves a new recipe with the supplied controls and defaults. | `path`, optional `params` and `output_profile` (defaults to `sRGB`) |
 | `render_preview` | Returns an sRGB JPEG and full-resolution luma, RGB, vectorscope, and gamut measurements. | `revision_id`, optional `max_size` (default `1024` px on the longest side) |
 | `compare_grades` | Returns a side-by-side JPEG, each revision's full measurement report, right-minus-left clipping and luma percentile deltas, and optional regional CIEDE2000. | `left_revision_id`, `right_revision_id`, optional `max_size` (default `768` px per image) and `regions` |
@@ -57,7 +57,9 @@ The server returns scopes with each preview. To use `compare_grades`, supply two
 | `update_grade` | Applies a partial control patch and saves a new revision linked to its parent. | `revision_id`, optional `params` and `output_profile` |
 | `export_image` | Writes a JPEG or TIFF and its companion `<filename>.json` in an existing directory. Both paths must be new. | `revision_id`, `destination`, optional `output_profile` (defaults to the recipe profile) |
 
-`params` accepts `exposure`, `temperature`, `tint`, `saturation`, and `tone_curve`. On update, supply the complete point array to replace a curve. A `region` is a rectangle with normalized `x`, `y`, `width`, and `height`. Pass a map of names to rectangles for `compare_grades`'s `regions`. Preview sizes range from 64 to 1600 pixels. The [server](aim_mcp/server.py) and [control definitions](aim_mcp/controls.py) define the full interface.
+`create_grade` and `update_grade` accept staged `params`, for example `{"correct": {"exposure": -0.35}, "grade": {"contrast": 1.2}}`. The `correct` stage applies exposure, temperature, tint, and output black and white points. The `grade` stage applies contrast, `tone_curve`, `three_way`, `hsl`, and saturation in that order. Flat `params` such as `{"exposure": -0.35, "contrast": 1.2}` remain supported. Submit one form per call. Updates preserve omitted settings, including within wheels and hue bands. Supply the complete point array when replacing a curve. See the [control ranges and formulas](docs/superpowers/specs/2026-12-15-aim-mcp-design.md#grading-controls).
+
+A `region` is a rectangle with normalized `x`, `y`, `width`, and `height`. Pass a map of names to rectangles for `compare_grades`'s `regions`. Preview sizes range from 64 to 1600 pixels.
 
 ## Quick start
 
@@ -102,21 +104,18 @@ Download `backlit-ice.ARW` from the [CC0 sample sources](samples/raw/README.md) 
 
 Recipes are stored as `grades/<image-stem>/rev-N.json` under the repository root. Set `AIM_GRADES_DIR` to change the store. Each revision records its parent, source path and SHA-256, input color interpretation, engine versions, working space, display transform, output profile, and grade parameters. The server checks the source digest at render time.
 
-This excerpt shows the parameters and color settings saved by a default `create_grade` call.
+New revisions use schema version 2 and save `params` under `correct` and `grade`. The server converts version 1 flat parameters when it reads a revision and leaves the saved file intact. This excerpt shows selected settings for a new revision.
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "parent_revision_id": null,
   "working_space": "Linear Rec.709 (sRGB)",
   "display_transform": "sRGB transfer (D65), AIM v1",
   "output_profile": "sRGB",
   "params": {
-    "exposure": 0,
-    "temperature": 0,
-    "tint": 0,
-    "saturation": 1,
-    "tone_curve": [{"x": 0.0, "y": 0.0}, {"x": 1.0, "y": 1.0}]
+    "correct": {"exposure": -0.35, "temperature": 0, "tint": 0, "black_point": 0, "white_point": 1},
+    "grade": {"contrast": 1.2, "saturation": 1}
   }
 }
 ```
@@ -157,11 +156,12 @@ sudo dnf install darktable OpenImageIO-utils OpenColorIO-tools ffmpeg-free \
 
 - Grades apply globally to still photos. Local masks and video are on the [roadmap](docs/ROADMAP.md#6-later).
 - Previews use a fixed sRGB transform and exports support sRGB and Adobe RGB (1998). A wider working space, selectable view transforms, and Display P3 are on the [roadmap](docs/ROADMAP.md#3-scene-referred-display).
-- RAW sources are developed on every render. The [roadmap](docs/ROADMAP.md#4-workflow) includes a preview cache.
+- RAW sources are developed in RawTherapee on every render. Both backends apply the correction and grade in NumPy on the developed linear image. The controls cannot recover detail clipped during RAW development. The [roadmap](docs/ROADMAP.md#4-workflow) includes a preview cache.
+- Strong grades can produce out-of-gamut colors. Scopes report those excursions and the rendered preview and export clamp to their output range.
 
 ## Testing
 
-Install pytest in a temporary directory and run the suite with the system interpreter so it can use the Fedora image bindings. The full suite uses the [backlit ice sample](samples/raw/README.md) at `samples/raw/backlit-ice.ARW`. Run just `tests/test_measurements.py` to validate the measurements using synthetic TIFFs.
+Install pytest in a temporary directory and run the suite with the system interpreter so it can use the Fedora image bindings. The full suite uses the [backlit ice sample](samples/raw/README.md) at `samples/raw/backlit-ice.ARW`. Run `tests/test_controls.py` and `tests/test_measurements.py` for checks that use only synthetic images.
 
 ```bash
 pytest_dir=$(mktemp -d)

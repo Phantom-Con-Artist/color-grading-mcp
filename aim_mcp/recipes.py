@@ -8,11 +8,12 @@ import re
 import tempfile
 
 from .color import DISPLAY_TRANSFORM, WORKING_SPACE
-from .controls import GradeParams
+from .controls import GradeParams, StagedParams, patch_grade
 from .images import RAW_PROFILE, digest, engine_versions, inspect
 
 PROJECT = Path(__file__).resolve().parents[1]
 REVISION = re.compile(r"rev-([1-9][0-9]*)\.json")
+SCHEMA_VERSION = 2
 
 
 def grades_root():
@@ -55,8 +56,11 @@ def load(revision_id):
     if file.is_symlink() or not file.is_file():
         raise ValueError(f"Unknown revision {revision_id!r}")
     recipe = json.loads(file.read_text(encoding="utf-8"))
-    if recipe.get("schema_version") != 1 or recipe.get("revision_id") != revision_id:
+    if recipe.get("schema_version") not in (1, SCHEMA_VERSION) or recipe.get("revision_id") != revision_id:
         raise ValueError(f"Invalid or unsupported recipe {revision_id!r}")
+    if recipe["schema_version"] == 1:
+        params = GradeParams.model_validate(recipe["params"])
+        return recipe | {"schema_version": SCHEMA_VERSION, "params": params.staged_dump()}
     return recipe
 
 
@@ -68,7 +72,7 @@ def create(path, params, output_profile):
     if backend == "rawtherapee":
         engine["raw_pp3"] = RAW_PROFILE
     return save(source.stem, {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "source": {"path": str(source), "sha256": digest(source), "format": metadata["format"]},
         "engine": engine,
         "input_color_space": metadata["input_color_space"],
@@ -76,17 +80,17 @@ def create(path, params, output_profile):
         "working_space": WORKING_SPACE,
         "display_transform": DISPLAY_TRANSFORM,
         "output_profile": output_profile,
-        "params": params.model_dump(),
+        "params": params.staged_dump(),
         "parent_revision_id": None,
     })
 
 
 def update(revision_id, changes, output_profile):
     parent = load(revision_id)
-    params = GradeParams.model_validate(parent["params"] | changes)
+    params = patch_grade(StagedParams.model_validate(parent["params"]).flatten(), changes)
     return save(revision_id.split("/")[0], {
         **parent,
-        "params": params.model_dump(),
+        "params": params.staged_dump(),
         "output_profile": output_profile if output_profile is not None else parent["output_profile"],
         "parent_revision_id": revision_id,
     })

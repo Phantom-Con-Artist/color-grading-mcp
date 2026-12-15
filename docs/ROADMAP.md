@@ -4,7 +4,7 @@ Where Color Grading MCP is going, based on how photo grading is done in tools su
 
 Track the work in the [open issues](https://github.com/Phantom-Con-Artist/color-grading-mcp/issues).
 
-**Where we are:** seven tools (`inspect_image`, `create_grade`, `update_grade`, `render_preview`, `compare_grades`, `measure_region`, `export_image`), versioned recipes, exposure, white balance, saturation and one luminance tone curve, plus full-resolution measurements.
+**Where we are.** Seven tools (`inspect_image`, `create_grade`, `update_grade`, `render_preview`, `compare_grades`, `measure_region`, `export_image`), versioned recipes with correction and creative grading stages, and full-resolution measurements.
 
 ## 1. Measurement (highest priority)
 
@@ -12,10 +12,7 @@ Preview and comparison reports include luma and per-channel statistics, RGB para
 
 ## 2. Grading controls
 
-- Contrast with black and white points.
-- Three-way color wheels (shadows, midtones, highlights) with blend and balance.
-- HSL per hue.
-- A `correct` stage (exposure, white balance) kept separate from the creative `grade` stage.
+The `correct` stage applies exposure, relative temperature and tint, and output black and white points. The `grade` stage applies pivoted contrast, the luminance curve, three-way and global color wheels with blend and balance, eight OKLCh hue bands, and saturation. Both stages run on the developed linear Rec.709 image. The server supports existing flat recipes and tool inputs. See the [grading controls](superpowers/specs/2026-12-15-aim-mcp-design.md#grading-controls).
 
 ## 3. Scene-referred display
 

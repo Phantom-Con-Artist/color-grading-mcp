@@ -15,7 +15,7 @@ import OpenImageIO as oiio
 import PyOpenColorIO as ocio
 
 from .color import PROFILES, apply_grade, icc_transform, lcms, srgb_transfer
-from .controls import GradeParams
+from .controls import GradeParams, StagedParams
 
 RAW_FORMATS = {
     "3FR", "ARW", "CR2", "CR3", "DNG", "ERF", "IIQ", "KDC", "MEF", "MOS", "MRW",
@@ -125,7 +125,7 @@ def rawtherapee_version():
 def engine_versions(backend):
     version = lcms().cmsGetEncodedCMMversion()
     versions = {
-        "aim": "1.0.0", "numpy": np.__version__, "OpenColorIO": ocio.__version__,
+        "aim": "1.1.0", "numpy": np.__version__, "OpenColorIO": ocio.__version__,
         "OpenImageIO": oiio.VERSION_STRING, "LittleCMS": f"{version // 1000}.{version // 10 % 100}.{version % 10}",
     }
     if backend == "rawtherapee":
@@ -174,6 +174,10 @@ def read_linear(path, interpretation):
 
 
 def render_linear(recipe):
+    if recipe["schema_version"] == 1:
+        params = GradeParams.model_validate(recipe["params"])
+    else:
+        params = StagedParams.model_validate(recipe["params"]).flatten()
     source = Path(recipe["source"]["path"])
     expected = recipe["source"]["sha256"]
     if digest(source) != expected:
@@ -194,7 +198,7 @@ def render_linear(recipe):
         rgb = read_linear(source, recipe["input_color_space"]["interpretation"])
     if digest(source) != expected:
         raise ValueError(f"Source changed while rendering: {source}")
-    return apply_grade(rgb, GradeParams.model_validate(recipe["params"]))
+    return apply_grade(rgb, params)
 
 
 def write_image(path, rgb, profile, *, jpeg):
