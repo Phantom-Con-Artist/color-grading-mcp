@@ -1,0 +1,29 @@
+# Allowlist: only MCP-server files are tracked. Everything else is ignored.
+/*
+!/.gitignore
+!/.mcp.json
+!/aim-mcp
+!/aim_mcp/
+!/tests/
+!/docs/
+!/licenses/
+!/grade-tool
+!/README.md
+!/TOOLCHAIN.md
+!/LICENSE
+!/CODE_OF_CONDUCT.md
+!/CONTRIBUTING.md
+!/THIRD_PARTY_NOTICES.md
+!/samples/
+
+# Samples: keep only the provenance files, never the RAW images
+/samples/*
+!/samples/raw/
+/samples/raw/*
+!/samples/raw/README.md
+!/samples/raw/SHA256SUMS
+
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

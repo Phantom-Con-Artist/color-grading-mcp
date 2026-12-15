@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "aim": {
+      "type": "stdio",
+      "command": "./aim-mcp",
+      "args": []
+    }
+  }
+}

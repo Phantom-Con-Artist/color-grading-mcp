@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+case "$(pwd -P)/" in
+  "$project_root/"*) ;;
+  *)
+    printf 'Run this launcher from %s or one of its subdirectories.\n' "$project_root" >&2
+    exit 2
+    ;;
+esac
+
+tools=(
+  darktable-cli rawtherapee-cli oiiotool ocioconvert ociobakelut ffmpeg ffprobe
+  gmic gegl vips magick gm align_image_stack enblend enfuse python3
+)
+
+resolve_tool() {
+  if [[ $1 == python3 ]]; then
+    # The Fedora packages install their modules for the system interpreter.
+    [[ -x /usr/bin/python3 ]] && printf '%s\n' /usr/bin/python3
+  else
+    type -P "$1"
+  fi
+}
+
+case "${1:-}" in
+  check)
+    missing=0
+    for tool in "${tools[@]}"; do
+      if executable=$(resolve_tool "$tool"); then
+        printf '%-19s %s\n' "$tool" "$executable"
+      else
+        printf '%-19s missing\n' "$tool"
+        missing=1
+      fi
+    done
+    if executable=$(resolve_tool python3); then
+      "$executable" -I - <<'PY' || missing=1
+from importlib import import_module
+
+missing = False
+for name in ("numpy", "skimage", "cv2"):
+    try:
+        module = import_module(name)
+    except (ImportError, OSError) as error:
+        print(f"{name:<19} unavailable ({error})")
+        missing = True
+    else:
+        print(f"{name:<19} {module.__version__}")
+raise SystemExit(int(missing))
+PY
+    fi
+    exit "$missing"
+    ;;
+esac
+
+for tool in "${tools[@]}"; do
+  if [[ ${1:-} == "$tool" ]]; then
+    shift
+    if ! executable=$(resolve_tool "$tool"); then
+      printf 'Tool unavailable: %s\n' "$tool" >&2
+      exit 127
+    fi
+    exec "$executable" "$@"
+  fi
+done
+
+printf 'Usage: %s check | <tool> [arguments...]\nTools: %s\n' "$0" "${tools[*]}" >&2
+exit 2

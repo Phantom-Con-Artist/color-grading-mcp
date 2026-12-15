@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+user_site=$(/usr/bin/python3 -I -c 'import site; print(site.getusersitepackages())')
+export PYTHONPATH="$project_root:$user_site"
+exec /usr/bin/python3 -s -m aim_mcp.server "$@"
