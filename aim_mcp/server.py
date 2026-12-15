@@ -67,7 +67,7 @@ def update_grade(
 @mcp.tool(structured_output=False)
 @report_input_errors
 def render_preview(revision_id: str, max_size: PreviewSize = 1024) -> list:
-    """Return a resized sRGB JPEG and full-resolution histogram, clipping and percentiles."""
+    """Return an sRGB JPEG with full-resolution luma and RGB statistics, scopes and gamut percentages."""
     rgb, report, _ = preview.preview(recipes.load(revision_id), max_size)
     return [Image(data=images.jpeg_preview(rgb), format="jpeg"), recipes.json_text(report)]
 
@@ -78,11 +78,25 @@ def compare_grades(
     left_revision_id: str, right_revision_id: str, max_size: PreviewSize = 768,
     regions: dict[str, Region] | None = None,
 ) -> list:
-    """Return a side-by-side JPEG and right-minus-left scope deltas. Optional named rectangles use normalized x, y, width, height."""
+    """Return a side-by-side JPEG, both scope reports, clipping and luma deltas, and optional regional CIEDE2000."""
     rgb, report = preview.compare(
         recipes.load(left_revision_id), recipes.load(right_revision_id), max_size, regions
     )
     return [Image(data=images.jpeg_preview(rgb), format="jpeg"), recipes.json_text(report)]
+
+
+@mcp.tool()
+@report_input_errors
+def measure_region(
+    revision_id: str, region: Region, comparison_revision_id: str | None = None,
+) -> dict:
+    """Measure a normalized rectangle's Lab, LCh, neutral drift and skin-line deviation.
+
+    Optionally report per-pixel CIEDE2000 against the same region in a second revision of the source.
+    """
+    recipe = recipes.load(revision_id)
+    comparison = recipes.load(comparison_revision_id) if comparison_revision_id is not None else None
+    return preview.measure_region(recipe, region, comparison)
 
 
 @mcp.tool()

@@ -2,7 +2,7 @@
   <img src="assets/banner.svg" alt="Color Grading MCP — Photo grades you can preview, measure, and revise" width="100%">
 </p>
 
-<p align="center">A local Model Context Protocol server that lets agents grade RAW photos, JPEGs, and TIFFs with editable recipes and measurable previews.</p>
+<p align="center">Measurable, reproducible photo grading for AI agents</p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-2b766f"></a>
@@ -15,15 +15,21 @@
 
 ## Why it exists
 
-A grading brief often takes several passes. Color Grading MCP gives agents a way to turn that brief into a saved recipe, render the result, and check what changed. You can compare candidates, branch from an earlier revision, and choose which grade to export while keeping the source photo intact.
+A grading brief often takes several passes. Color Grading MCP is a local Model Context Protocol server for camera RAW, JPEG, and TIFF. It gives agents a way to turn a brief into a saved recipe, render the result, and check what changed. You can compare candidates, branch from an earlier revision, and choose which grade to export while keeping the source photo intact.
 
 ## Features
 
 - **Inspect the source.** Read dimensions, camera metadata, and detected profiles, with any input color-space assumption called out.
 - **Grade in linear Rec.709.** Adjust exposure in stops, relative temperature and tint, saturation, and a piecewise-linear luminance curve.
-- **Review with measurements.** Get sRGB JPEG previews with full-resolution histograms, clipping percentages, and luma percentiles. Compare revisions side by side and measure CIEDE2000 color differences in named regions.
+- **Review with measurements.** Get sRGB JPEG previews with full-resolution luma and RGB statistics, RGB parade, a Lab vectorscope, and gamut percentages. Measure a region's Lab, chroma, hue, neutral drift, and deviation from a conventional skin-tone line.
 - **Keep an edit history.** Save each change as its own JSON revision and use any earlier revision as the parent of a new grade.
 - **Export with provenance.** Write an 8-bit JPEG or 16-bit TIFF with an embedded sRGB or Adobe RGB (1998) ICC profile and a JSON sidecar containing the recipe, render engine versions, and profile digest.
+
+## Scientific rigor
+
+- Recipes record the source SHA-256, which the server verifies during rendering, and the engine versions present when the recipe was created. Preview reports and export sidecars record render-time engine versions.
+- Measurements label their color space and rendering stage. Regional CIEDE2000 compares corresponding full-resolution pixels in display-clamped Lab D65.
+- Synthetic TIFF tests check Lab patch values, neutral drift, skin-line angle, CIEDE2000, scope counts, clipping, and working and output gamut percentages.
 
 ## How it works
 
@@ -45,12 +51,13 @@ The server returns scopes with each preview. To use `compare_grades`, supply two
 | --- | --- | --- |
 | `inspect_image` | Reports source metadata, backend, color interpretation, and the grade control schema. | `path` |
 | `create_grade` | Saves a new recipe with the supplied controls and defaults. | `path`, optional `params` and `output_profile` (defaults to `sRGB`) |
-| `render_preview` | Returns an sRGB JPEG and a JSON report with full-resolution scopes. | `revision_id`, optional `max_size` (default `1024` px on the longest side) |
-| `compare_grades` | Returns a side-by-side JPEG and right-minus-left clipping and percentile deltas, with optional regional color differences. | `left_revision_id`, `right_revision_id`, optional `max_size` (default `768` px per image) and `regions` |
+| `render_preview` | Returns an sRGB JPEG and full-resolution luma, RGB, vectorscope, and gamut measurements. | `revision_id`, optional `max_size` (default `1024` px on the longest side) |
+| `compare_grades` | Returns a side-by-side JPEG, each revision's full measurement report, right-minus-left clipping and luma percentile deltas, and optional regional CIEDE2000. | `left_revision_id`, `right_revision_id`, optional `max_size` (default `768` px per image) and `regions` |
+| `measure_region` | Reports mean Lab, its LCh and neutral drift, and hue deviation from a conventional skin-tone reference. A second revision adds mean and P95 per-pixel CIEDE2000. | `revision_id`, `region`, optional `comparison_revision_id` from the same source |
 | `update_grade` | Applies a partial control patch and saves a new revision linked to its parent. | `revision_id`, optional `params` and `output_profile` |
 | `export_image` | Writes a JPEG or TIFF and its companion `<filename>.json` in an existing directory. Both paths must be new. | `revision_id`, `destination`, optional `output_profile` (defaults to the recipe profile) |
 
-`params` accepts `exposure`, `temperature`, `tint`, `saturation`, and `tone_curve`. On update, supply the complete point array to replace a curve. Each entry in `regions` is a named rectangle with normalized `x`, `y`, `width`, and `height`. Preview sizes range from 64 to 1600 pixels. The [server](aim_mcp/server.py) and [control definitions](aim_mcp/controls.py) define the full interface.
+`params` accepts `exposure`, `temperature`, `tint`, `saturation`, and `tone_curve`. On update, supply the complete point array to replace a curve. A `region` is a rectangle with normalized `x`, `y`, `width`, and `height`. Pass a map of names to rectangles for `compare_grades`'s `regions`. Preview sizes range from 64 to 1600 pixels. The [server](aim_mcp/server.py) and [control definitions](aim_mcp/controls.py) define the full interface.
 
 ## Quick start
 
@@ -125,7 +132,7 @@ This excerpt shows the parameters and color settings saved by a default `create_
 | ExifTool | The server reads file type, camera metadata, and embedded profile descriptions. |
 | LittleCMS, OpenColorIO, colord ICC profiles | The server handles ICC conversion with LittleCMS, the sRGB transfer with OpenColorIO, and output profiles from colord. |
 | NumPy, OpenCV, scikit-image | The server applies grade controls and computes scopes with NumPy, resizes and encodes previews with OpenCV, and measures regional color differences with scikit-image. |
-| darktable, FFmpeg/ffprobe, G'MIC, GEGL, libvips, ImageMagick, GraphicsMagick, Hugin, Enblend/Enfuse | Companion CLI tools available through `grade-tool` when installed. The six MCP tools use the server dependencies above. |
+| darktable, FFmpeg/ffprobe, G'MIC, GEGL, libvips, ImageMagick, GraphicsMagick, Hugin, Enblend/Enfuse | Companion CLI tools available through `grade-tool` when installed. The MCP tools use the server dependencies above. |
 
 Install the companion tools and color CLI utilities for the full [local toolchain](TOOLCHAIN.md). Run `grade-tool` from the repository root or a subdirectory.
 
@@ -146,21 +153,22 @@ sudo dnf install darktable OpenImageIO-utils OpenColorIO-tools ffmpeg-free \
 | [`samples/raw/`](samples/raw/README.md) | Download sources and checksums for five CC0 camera RAWs |
 | [`docs/`](docs/), [`assets/`](assets/) | Design and licensing notes, plus the project mark and banner |
 
-## Roadmap
+## Known limits
 
-- **Masks.** Add local adjustments to the still-image grading workflow.
-- **Video.** Reuse recipe history, previews, and color management. Start with FFmpeg/ffprobe, shot-level grades, and reference-frame previews, then add keyframes, tracked masks, and temporal consistency checks.
+- Grades apply globally to still photos. Local masks and video are on the [roadmap](docs/ROADMAP.md#6-later).
+- Previews use a fixed sRGB transform and exports support sRGB and Adobe RGB (1998). A wider working space, selectable view transforms, and Display P3 are on the [roadmap](docs/ROADMAP.md#3-scene-referred-display).
+- RAW sources are developed on every render. The [roadmap](docs/ROADMAP.md#4-workflow) includes a preview cache.
 
 ## Testing
 
-Install `python3-pytest` on Fedora and place the [backlit ice sample](samples/raw/README.md) at `samples/raw/backlit-ice.ARW`. From the repository root, run the suite with the system interpreter so it can use the Fedora image bindings.
+Install pytest in a temporary directory and run the suite with the system interpreter so it can use the Fedora image bindings. The full suite uses the [backlit ice sample](samples/raw/README.md) at `samples/raw/backlit-ice.ARW`. Run just `tests/test_measurements.py` to validate the measurements using synthetic TIFFs.
 
 ```bash
-sudo dnf install python3-pytest
-/usr/bin/python3 -m pytest -v
+pytest_dir=$(mktemp -d)
+uv pip install --target "$pytest_dir" --python /usr/bin/python3 pytest
+user_site=$(/usr/bin/python3 -I -c 'import site; print(site.getusersitepackages())')
+PYTHONPATH="$PWD:$user_site:$pytest_dir" /usr/bin/python3 -s -m pytest -q
 ```
-
-The suite exercises the RAW preview and comparison workflow over stdio, checks a synthetic neutral ramp and saturated patches, and covers ICC-tagged export.
 
 ## Contributing
 

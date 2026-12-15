@@ -56,8 +56,25 @@ def lcms():
     return library
 
 
-def icc_transform(pixels, profile, *, encode=False):
-    """Use relative colorimetric ICC conversion with floating-point RGB buffers."""
+def linearize_profile(lib, profile):
+    gamma = lib.cmsBuildGamma(None, 1)
+    if not gamma:
+        raise ValueError("Could not allocate a linear ICC tone curve")
+    try:
+        for channel in b"rgb":
+            tag = int.from_bytes(bytes([channel]) + b"TRC", "big")
+            if not lib.cmsWriteTag(profile, tag, gamma):
+                raise ValueError("Could not set a linear ICC tone curve")
+    finally:
+        lib.cmsFreeToneCurve(gamma)
+
+
+def icc_transform(pixels, profile, *, encode=False, linear_output=False):
+    """Use relative colorimetric ICC conversion with floating-point RGB buffers.
+
+    For an RGB matrix-profile export, linear_output bypasses the profile's
+    encoding curves so gamut checks can see values beyond the endpoints.
+    """
     lib = lcms()
     srgb = PROFILES["sRGB"].read_bytes()
     linear = lib.cmsOpenProfileFromMem(srgb, len(srgb))
@@ -65,25 +82,20 @@ def icc_transform(pixels, profile, *, encode=False):
         raise ValueError("Could not open the system sRGB profile")
     other = transform = None
     try:
-        gamma = lib.cmsBuildGamma(None, 1)
-        if not gamma:
-            raise ValueError("Could not allocate a linear ICC tone curve")
-        try:
-            for channel in b"rgb":
-                tag = int.from_bytes(bytes([channel]) + b"TRC", "big")
-                if not lib.cmsWriteTag(linear, tag, gamma):
-                    raise ValueError("Could not create the linear sRGB working profile")
-        finally:
-            lib.cmsFreeToneCurve(gamma)
+        linearize_profile(lib, linear)
         other = lib.cmsOpenProfileFromMem(profile, len(profile))
         if not other:
             raise ValueError("Could not open embedded or requested ICC profile")
+        if linear_output:
+            linearize_profile(lib, other)
         input_profile, output_profile = (linear, other) if encode else (other, linear)
         # LittleCMS pixel format fields: float, RGB (4) or Gray (3), channel count, 4 bytes.
         channels = pixels.shape[-1]
         pixel_format = (1 << 22) | ((3 if channels == 1 else 4) << 16) | (channels << 3) | 4
         rgb_float = (1 << 22) | (4 << 16) | (3 << 3) | 4
-        transform = lib.cmsCreateTransform(input_profile, pixel_format, output_profile, rgb_float, 1, 0)
+        # Keep the linear matrix path unbounded for gamut measurements.
+        flags = 0x0100 if linear_output else 0  # cmsFLAGS_NOOPTIMIZE
+        transform = lib.cmsCreateTransform(input_profile, pixel_format, output_profile, rgb_float, 1, flags)
         if not transform:
             raise ValueError("ICC profile is incompatible with the image channels")
         pixels = np.ascontiguousarray(pixels, dtype=np.float32)

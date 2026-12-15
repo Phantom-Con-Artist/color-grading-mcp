@@ -4,16 +4,11 @@ Where Color Grading MCP is going, based on how photo grading is done in tools su
 
 Track the work in the [open issues](https://github.com/Phantom-Con-Artist/color-grading-mcp/issues).
 
-**Where we are:** six tools (`inspect_image`, `create_grade`, `update_grade`, `render_preview`, `compare_grades`, `export_image`), versioned recipes, exposure, white balance, saturation and one luminance tone curve, a luma histogram with percentiles and clipping, and CIEDE2000 region comparison.
+**Where we are:** seven tools (`inspect_image`, `create_grade`, `update_grade`, `render_preview`, `compare_grades`, `measure_region`, `export_image`), versioned recipes, exposure, white balance, saturation and one luminance tone curve, plus full-resolution measurements.
 
 ## 1. Measurement (highest priority)
 
-The measurement loop is what makes an agent's grading checkable, so it comes first.
-
-- RGB parade and vectorscope data, plus per-channel statistics.
-- A `measure_region` tool: Lab, hue and chroma of a patch, and neutral-patch drift.
-- Skin-tone line deviation for a chosen region.
-- Out-of-gamut pixel percentage.
+Preview and comparison reports include luma and per-channel statistics, RGB parade and Lab vectorscope data, and working-space and output-profile gamut percentages. `measure_region` reports Lab, LCh, neutral drift, and deviation from a conventional skin-tone line, with CIEDE2000 when a second revision is supplied.
 
 ## 2. Grading controls
 
@@ -40,7 +35,7 @@ The measurement loop is what makes an agent's grading checkable, so it comes fir
 - `pyproject.toml` and pinned dependencies.
 - CI that runs tests on synthetic images, so it needs no RAW downloads.
 - Portable ICC profile lookup (no hardcoded `/usr/share/color` paths).
-- A documented `pytest` setup and more tests: bad parameters, a changed source file, corrupt input.
+- Tests for corrupt input.
 
 ## 6. Later
 

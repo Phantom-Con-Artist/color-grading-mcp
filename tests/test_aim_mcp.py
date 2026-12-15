@@ -17,7 +17,10 @@ from aim_mcp.images import digest, read_linear, write_image
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "samples/raw/backlit-ice.ARW"
-TOOLS = {"inspect_image", "create_grade", "update_grade", "render_preview", "compare_grades", "export_image"}
+TOOLS = {
+    "inspect_image", "create_grade", "update_grade", "render_preview", "compare_grades",
+    "measure_region", "export_image",
+}
 
 
 @contextmanager
